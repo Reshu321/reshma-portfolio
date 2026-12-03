@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Reshma Muvvala — Portfolio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./src/styles.css?v=20" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      const { PROFILE, CATEGORIES, WHEEL_ITEMS } = await import(
+        `./src/data/portfolioData.js?t=${Date.now()}`
+      );
+
+      const RADIUS = 308;
+      const count = WHEEL_ITEMS.length;
+      const stepAngle = 360 / count;
+
+      const state = {
+        activeCategory: 'all',
+        activeIndex: 0,
+        hoveredIndex: null,
+        selectedItem: null,
+        showIndex: false,
+        showAbout: false,
+        rotation: 0,
+        velocity: 0,
+        targetRotation: null,
+        isDragging: false,
+        dragStart: { x: 0, y: 0, rot: 0, moved: false },
+      };
+
+      const previewImg = (p) => {
+        if (!p) return '';
+        if (p.startsWith('./images/')) return `./public/${p.slice(2)}`;
+        if (p.startsWith('/images/')) return `./public${p}`;
+        return p;
+      };
+
+      const esc = (s) =>
+        String(s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+
+      function diagramSvg(motif, color) {
+        if (motif === 'waveform') {
+          return `<svg class="poster-svg" viewBox="0 0 120 56" fill="none" aria-hidden="true">
+            <path d="M4 34 L18 34 L26 12 L36 46 L48 8 L60 48 L72 18 L84 38 L94 26 L104 34 L116 34" stroke="${color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <line x1="4" y1="34" x2="116" y2="34" stroke="${color}" stroke-opacity="0.24" stroke-dasharray="3 3"/>
+          </svg>`;
+        }
+        if (motif === 'circuit') {
+          return `<svg class="poster-svg" viewBox="0 0 120 56" fill="none" aria-hidden="true">
+            <path d="M16 14 L58 28 L102 12 M16 42 L58 28 L102 44 M58 28 L102 28" stroke="${color}" stroke-width="2" stroke-opacity="0.65"/>
+            <circle cx="16" cy="14" r="5" fill="${color}"/>
+            <circle cx="16" cy="42" r="5" fill="${color}"/>
+            <circle cx="58" cy="28" r="7" fill="${color}"/>
+            <circle cx="102" cy="12" r="4.5" stroke="${color}" stroke-width="2.5"/>
+            <circle cx="102" cy="28" r="4.5" fill="${color}"/>
+            <circle cx="102" cy="44" r="4.5" stroke="${color}" stroke-width="2.5"/>
+          </svg>`;
+        }
+        if (motif === 'contours') {
+          return `<svg class="poster-svg" viewBox="0 0 120 56" fill="none" aria-hidden="true">
+            <ellipse cx="60" cy="30" rx="48" ry="20" stroke="${color}" stroke-width="1.6" stroke-opacity="0.4"/>
+            <ellipse cx="62" cy="29" rx="34" ry="14" stroke="${color}" stroke-width="1.8" stroke-opacity="0.65"/>
+            <ellipse cx="65" cy="28" rx="20" ry="8" stroke="${color}" stroke-width="2.2"/>
+            <circle cx="67" cy="28" r="3" fill="${color}"/>
+          </svg>`;
+        }
+        let rects = '';
+        for (let col = 0; col < 5; col++) {
+          for (let row = 0; row < 3; row++) {
+            rects += `<rect x="${10 + col * 22}" y="${6 + row * 16}" width="14" height="10" rx="2" fill="${color}" fill-opacity="${(col + row) % 2 === 0 ? 0.92 : 0.25}"/>`;
+          }
+        }
+        return `<svg class="poster-svg" viewBox="0 0 120 56" fill="none" aria-hidden="true">${rects}</svg>`;
+      }
+
+      function renderPoster(item) {
+        const p = item.poster;
+        if (p.layout === 'spectrum') {
+          return `<div class="poster poster--spectrum">
+            <span class="poster-kicker">${esc(p.kicker)}</span>
+            <div>
+              <div class="poster-spectrum-title">${esc(p.headline)}</div>
+              <div class="poster-spectrum-sub">${esc(p.sublabel)}</div>
+            </div>
+          </div>`;
+        }
+        if (p.layout === 'kinetic') {
+          const rightSrc = p.rightImage ? previewImg(p.rightImage) : null;
+          const rightPanel = rightSrc
+            ? `<div class="poster-panel poster-photo-panel">
+                <img class="poster-photo-img" src="${esc(rightSrc)}" alt="${esc(p.rightImageAlt || item.title)}" style="${p.rightImagePosition ? `object-position:${esc(p.rightImagePosition)}` : ''}" draggable="false" />
+                <div class="poster-photo-overlay">
+                  <span class="poster-photo-tag">${esc(p.statLabel)}</span>
+                </div>
+              </div>`
+            : `<div class="poster-panel" style="background:${p.rightBg};color:${p.rightText}">
+                <span class="poster-stat-label">${esc(p.statLabel)}</span>
+                <span class="poster-big-stat">${esc(p.bigStat)}</span>
+              </div>`;
+          return `<div class="poster poster--split">
+            <div class="poster-panel" style="background:${p.leftBg};color:${p.leftText}">
+              <div class="poster-kinetic-stack">
+                <span class="poster-kinetic-word">${esc(p.repeatWord)}</span>
+                <span class="poster-kinetic-word">${esc(p.repeatWord)}</span>
+                <span class="poster-kinetic-word">${esc(p.repeatWord)}</span>
+              </div>
+            </div>
+            ${rightPanel}
+          </div>`;
+        }
+        if (p.layout === 'editorial') {
+          return `<div class="poster poster--split">
+            <div class="poster-panel" style="background:${p.leftBg};color:${p.leftText}">
+              <div class="poster-editorial-lines">
+                ${p.leftLines.map((l) => `<span>${esc(l)}</span>`).join('')}
+              </div>
+            </div>
+            <div class="poster-panel" style="background:${p.rightBg};color:${p.rightText}">
+              <span class="poster-pill">${esc(p.pillText)}</span>
+              <span class="poster-right-headline">${esc(p.rightHeadline)}</span>
+            </div>
+          </div>`;
+        }
+        if (p.layout === 'colorblock') {
+          const textCol = p.leftSubBg === '#18181b' ? '#f5f5f3' : '#111111';
+          return `<div class="poster poster--split">
+            <div class="poster-panel poster-cb-left" style="background:${p.leftSubBg};color:${textCol}">
+              <div class="poster-cb-banner" style="background:${p.leftHeaderBg};color:${p.leftHeaderText}">${esc(p.leftHeaderWord)}</div>
+              <div class="poster-cb-body">
+                <span class="poster-kicker">${esc(p.leftKicker)}</span>
+                <span class="poster-cb-note">${esc(p.leftNote)}</span>
+              </div>
+            </div>
+            <div class="poster-panel" style="background:${p.rightBg};color:${p.rightText}">
+              <span class="poster-kicker">${esc(p.rightKicker)}</span>
+              <span class="poster-serif-display">${esc(p.rightSerif)}</span>
+            </div>
+          </div>`;
+        }
+        return `<div class="poster poster--split">
+          <div class="poster-panel" style="background:${p.leftBg};color:${p.leftText}">
+            <span class="poster-kicker">${esc(p.kicker)}</span>
+            <span class="poster-diagram-title">${esc(p.headline)}</span>
+          </div>
+          <div class="poster-panel" style="background:${p.rightBg};color:${p.rightText}">
+            <span class="poster-badge">${esc(p.badge)}</span>
+            ${diagramSvg(p.motif, p.rightText)}
+          </div>
+        </div>`;
+      }
+
+      const root = document.getElementById('root');
+      root.innerHTML = `
+        <div class="app-shell">
+          <header class="top-nav">
+            <button class="brand-mark" id="brandBtn">${esc(PROFILE.brand)}</button>
+            <div class="top-meta">${esc(PROFILE.topMeta)}</div>
+            <nav class="nav-actions" aria-label="Primary navigation">
+              <button class="nav-link" id="indexBtn">Index</button>
+              <button class="nav-link" id="workNavBtn">Work</button>
+              <button class="nav-link" id="aboutBtn">About</button>
+              <a class="nav-cta" href="mailto:${esc(PROFILE.email)}">Let's talk ↗</a>
+            </nav>
+          </header>
+
+          <div class="filter-bar" id="filterBar" role="tablist" aria-label="Filter wheel by category"></div>
+
+          <div class="wheel-stage" id="wheelStage" aria-label="Interactive 3D spinning portfolio wheel">
+            <div class="wheel-tilt">
+              <div class="wheel-rotor" id="wheelRotor"></div>
+            </div>
+          </div>
+
+          <section class="hero-left">
+            <div class="hero-identity-row">
+              ${
+                PROFILE.avatar
+                  ? `<button class="hero-avatar-btn" id="heroAvatarBtn" aria-label="Open About Me"><img class="hero-avatar-img" src="${esc(previewImg(PROFILE.avatar))}" alt="Reshma Muvvala" /></button>`
+                  : ''
+              }
+              <div class="status-row">
+                <span class="status-dot"></span>
+                <span>${esc(PROFILE.status)}</span>
+              </div>
+            </div>
+            <h1 class="hero-headline">
+              ${esc(PROFILE.greetingPrefix)}<br/>
+              ${esc(PROFILE.greetingLead)} <span class="accent-serif">${esc(PROFILE.greetingAccent)}</span> ${esc(PROFILE.greetingEnd)}
+            </h1>
+            <p class="hero-bio">${esc(PROFILE.bio)}</p>
+            <div class="hero-stats">
+              ${PROFILE.stats
+                .map(
+                  (s) => `<div><div class="stat-value">${esc(s.value)}</div><div class="stat-label">${esc(s.label)}</div></div>`
+                )
+                .join('')}
+            </div>
+            <div class="hero-foot">© 2026 ${esc(PROFILE.brand.toUpperCase())}</div>
+          </section>
+
+          <button type="button" class="shepherd-companion mood-sleeping" id="shepherdCompanion" title="Spin the wheel (or click) to wake up the German Shepherd!" aria-label="German Shepherd companion"></button>
+
+          <div class="interaction-hint">
+            <strong>DRAG TO SPIN</strong> · <strong>SCROLL TO GLIDE</strong> · <strong>HOVER TO PEEK</strong> · <strong>CLICK TO OPEN</strong>
+          </div>
+
+          <aside class="now-passing" aria-live="polite">
+            <div class="np-top-row">
+              <span class="np-cat-badge" id="npCatBadge"></span>
+              <span class="np-label">NOW PASSING</span>
+            </div>
+            <div class="np-counter">
+              <span class="np-num" id="npNum">01</span>
+              <span class="np-total">/${String(count).padStart(2, '0')}</span>
+            </div>
+            <button class="np-title-btn" id="npTitleBtn"><span id="npTitle"></span><span>↗</span></button>
+            <p class="np-desc" id="npDesc"></p>
+            <div class="np-controls">
+              <button class="np-step-btn" id="prevBtn" aria-label="Previous item">↑</button>
+              <button class="np-step-btn" id="nextBtn" aria-label="Next item">↓</button>
+            </div>
+            <div class="np-credit">${esc(PROFILE.curatedBy)}</div>
+          </aside>
+
+          <div id="overlayRoot"></div>
+        </div>
+      `;
+
+      const filterBar = document.getElementById('filterBar');
+      const wheelStage = document.getElementById('wheelStage');
+      const wheelRotor = document.getElementById('wheelRotor');
+      const shepherdCompanion = document.getElementById('shepherdCompanion');
+      const overlayRoot = document.getElementById('overlayRoot');
+
+      const SLEEPING_DOG_SVG = `<svg class="shepherd-svg" viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <text class="gs-zzz gs-z1" x="132" y="28" fill="#6b6b66" font-size="11" font-weight="700" font-family="monospace">z</text>
+        <text class="gs-zzz gs-z2" x="142" y="18" fill="#6b6b66" font-size="13" font-weight="700" font-family="monospace">z</text>
+        <text class="gs-zzz gs-z3" x="154" y="10" fill="#6b6b66" font-size="15" font-weight="700" font-family="monospace">Z</text>
+        <ellipse cx="90" cy="84" rx="64" ry="7" fill="#111111" fill-opacity="0.1"/>
+        <g class="gs-sleep-breath">
+          <path d="M36 68 C16 66, 12 48, 24 40 C26 50, 32 56, 44 58 Z" fill="#232326"/>
+          <path d="M36 74 C36 62, 52 56, 70 60 C72 70, 66 80, 44 80 C38 80, 36 78, 36 74 Z" fill="#e39240"/>
+          <path d="M38 64 C44 46, 76 42, 108 50 C118 53, 122 64, 114 76 C94 82, 54 80, 38 72 Z" fill="#232326"/>
+          <path d="M102 62 C112 58, 124 66, 146 72 C152 74, 152 80, 144 80 L108 80 C100 78, 98 70, 102 62 Z" fill="#e39240"/>
+          <path d="M142 74 C149 74, 152 78, 148 81 L138 81 Z" fill="#232326"/>
+          <g class="gs-sleep-head">
+            <polygon points="104,48 96,30 112,42" fill="#c97a2d"/>
+            <polygon points="110,48 106,29 120,44" fill="#232326"/>
+            <polygon points="111,46 109,34 117,44" fill="#f3b06b"/>
+            <path d="M104 54 C106 44, 122 42, 134 50 L146 57 C150 60, 148 68, 140 69 L114 70 C105 68, 102 62, 104 54 Z" fill="#e39240"/>
+            <path d="M126 48 C134 50, 142 54, 147 58 C149 62, 146 67, 138 68 L128 66 C125 60, 124 54, 126 48 Z" fill="#232326"/>
+            <ellipse cx="146" cy="60" rx="3.2" ry="2.4" fill="#111111"/>
+            <path d="M121 56 Q125 60 129 56" stroke="#111111" stroke-width="2" stroke-linecap="round" fill="none"/>
+          </g>
+        </g>
+      </svg>`;
+
+      const STANDING_DOG_SVG = `<svg class="shepherd-svg" viewBox="0 0 180 104" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="92" cy="94" rx="52" ry="6" fill="#111111" fill-opacity="0.12"/>
+        <g class="gs-stand-body">
+          <path d="M58 60 L53 78 L49 89" stroke="#b86b24" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="48" cy="90" rx="5" ry="3" fill="#232326"/>
+          <path d="M112 60 L115 76 L118 88" stroke="#b86b24" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="119" cy="89" rx="5" ry="3" fill="#232326"/>
+          <g class="gs-active-tail">
+            <path d="M46 48 C24 48, 14 34, 24 16 C28 26, 34 36, 48 41 Z" fill="#232326"/>
+          </g>
+          <path d="M44 48 C56 34, 88 32, 118 36 C128 38, 134 48, 128 60 C118 70, 88 70, 62 66 C48 64, 40 58, 44 48 Z" fill="#232326"/>
+          <path d="M52 54 C60 50, 70 54, 68 62 L58 76 L54 88" stroke="#e89844" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="53" cy="89" rx="5.5" ry="3.2" fill="#232326"/>
+          <path d="M114 54 L122 74 L126 88" stroke="#e89844" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="127" cy="89" rx="5.5" ry="3.2" fill="#232326"/>
+          <path d="M112 36 C120 30, 126 24, 132 24 C138 26, 140 38, 132 48 C124 54, 116 52, 112 44 Z" fill="#f0a854"/>
+          <g class="gs-active-head">
+            <polygon points="134,26 140,8 148,25" fill="#c97a2d"/>
+            <polygon points="122,28 124,6 137,24" fill="#e89844"/>
+            <polygon points="125,25 126,12 133,23" fill="#f6bf86"/>
+            <path d="M122 28 C126 18, 142 17, 150 25 L164 31 C168 33, 166 39, 160 40 L146 42 C136 44, 124 40, 122 28 Z" fill="#e89844"/>
+            <path d="M128 22 C136 18, 146 20, 152 26 L165 31 C167 33, 165 38, 160 39 L147 38 C142 32, 134 26, 128 22 Z" fill="#232326"/>
+            <path d="M144 37 L160 39 C158 45, 150 47, 143 44 Z" fill="#232326"/>
+            <path class="gs-tongue" d="M149 40 C154 42, 160 48, 157 53 C154 55, 149 51, 146 43 Z" fill="#f48fb1"/>
+            <circle cx="144" cy="27.5" r="2.2" fill="#111111"/>
+            <circle cx="144.8" cy="26.8" r="0.8" fill="#ffffff"/>
+            <ellipse cx="165" cy="33" rx="3" ry="2.2" fill="#111111"/>
+          </g>
+        </g>
+      </svg>`;
+
+      const SITTING_DOG_SVG = `<svg class="shepherd-svg" viewBox="0 0 180 108" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="90" cy="98" rx="44" ry="6" fill="#111111" fill-opacity="0.12"/>
+        <g class="gs-sit-body">
+          <g class="gs-sit-tail">
+            <path d="M58 84 C34 86, 22 72, 28 56 C34 68, 44 74, 60 76 Z" fill="#232326"/>
+          </g>
+          <path d="M54 88 C52 68, 66 44, 88 34 C102 30, 114 40, 112 58 C110 74, 96 88, 76 92 C62 94, 54 92, 54 88 Z" fill="#232326"/>
+          <path d="M58 76 C66 66, 82 68, 86 80 C88 88, 80 94, 64 94 C56 94, 54 84, 58 76 Z" fill="#e89844"/>
+          <ellipse cx="78" cy="95" rx="6" ry="3.2" fill="#232326"/>
+          <path d="M86 38 C98 34, 112 40, 114 56 C115 68, 106 76, 94 74 C88 64, 84 48, 86 38 Z" fill="#f0a854"/>
+          <path d="M106 60 L114 78 L116 94" stroke="#b86b24" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="118" cy="95" rx="5.2" ry="3" fill="#232326"/>
+          <path d="M98 62 L104 80 L106 94" stroke="#e89844" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="108" cy="95" rx="5.5" ry="3.2" fill="#232326"/>
+          <g class="gs-sit-head">
+            <polygon points="104,26 112,5 120,25" fill="#c97a2d"/>
+            <polygon points="88,28 90,4 104,24" fill="#e89844"/>
+            <polygon points="91,25 93,10 100,23" fill="#f6bf86"/>
+            <path d="M88 28 C92 17, 110 16, 118 24 L132 30 C136 32, 134 38, 128 39 L112 42 C102 44, 90 40, 88 28 Z" fill="#e89844"/>
+            <path d="M95 21 C104 17, 114 19, 120 25 L133 30 C135 32, 133 37, 128 38 L114 37 C109 31, 101 25, 95 21 Z" fill="#232326"/>
+            <path d="M111 36 L128 38 C126 44, 118 46, 110 43 Z" fill="#232326"/>
+            <path class="gs-tongue" d="M116 39 C121 41, 127 48, 124 53 C121 55, 116 50, 113 42 Z" fill="#f48fb1"/>
+            <circle cx="111" cy="26.5" r="2.3" fill="#111111"/>
+            <circle cx="111.8" cy="25.8" r="0.85" fill="#ffffff"/>
+            <ellipse cx="133" cy="32" rx="3" ry="2.2" fill="#111111"/>
+          </g>
+        </g>
+      </svg>`;
+
+      const DOG_SVGS = {
+        sleeping: SLEEPING_DOG_SVG,
+        standing: STANDING_DOG_SVG,
+        sitting: SITTING_DOG_SVG,
+      };
+
+      let dogMood = 'sleeping';
+      let dogSleepTimer = null;
+
+      function setDogMood(nextMood) {
+        if (dogMood === nextMood && shepherdCompanion.innerHTML) return;
+        dogMood = nextMood;
+        shepherdCompanion.className = `shepherd-companion mood-${nextMood}`;
+        shepherdCompanion.innerHTML = DOG_SVGS[nextMood] || SLEEPING_DOG_SVG;
+      }
+
+      function wakeDog(intensity = 1) {
+        const next = intensity > 1.8 || dogMood === 'sitting' ? 'sitting' : 'standing';
+        setDogMood(next);
+        clearTimeout(dogSleepTimer);
+        dogSleepTimer = setTimeout(() => {
+          setDogMood('sleeping');
+        }, 2600);
+      }
+
+      setDogMood('sleeping');
+      shepherdCompanion.addEventListener('click', () => wakeDog(2.5));
+      const npCatBadge = document.getElementById('npCatBadge');
+      const npNum = document.getElementById('npNum');
+      const npTitle = document.getElementById('npTitle');
+      const npDesc = document.getElementById('npDesc');
+
+      // Build facets once
+      const facetEls = WHEEL_ITEMS.map((item, idx) => {
+        const el = document.createElement('div');
+        el.className = 'wheel-facet';
+        el.setAttribute('role', 'button');
+        el.setAttribute('tabindex', '0');
+        el.setAttribute('aria-label', `${item.number} ${item.title}`);
+        el.innerHTML = renderPoster(item);
+        el.addEventListener('mouseenter', () => {
+          state.hoveredIndex = idx;
+          state.activeIndex = idx;
+          updateNowPassing();
+        });
+        el.addEventListener('mouseleave', () => {
+          state.hoveredIndex = null;
+        });
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!state.dragStart.moved) {
+            state.selectedItem = item;
+            renderOverlay();
+          }
+        });
+        wheelRotor.appendChild(el);
+        return el;
+      });
+
+      function rotateToIndex(idx) {
+        const desiredMod = idx * stepAngle;
+        const currentMod = ((state.rotation % 360) + 360) % 360;
+        let delta = desiredMod - currentMod;
+        if (delta > 180) delta -= 360;
+        if (delta < -180) delta += 360;
+        state.targetRotation = state.rotation + delta;
+        state.velocity = 0;
+        state.activeIndex = idx;
+        updateNowPassing();
+        wakeDog(Math.abs(delta) > 60 ? 2.2 : 1.2);
+      }
+
+      function renderFilters() {
+        filterBar.innerHTML = CATEGORIES.map((cat) => {
+          const c = cat.id === 'all' ? count : WHEEL_ITEMS.filter((i) => i.category === cat.id).length;
+          return `<button class="filter-pill${state.activeCategory === cat.id ? ' active' : ''}" data-cat="${cat.id}" role="tab" aria-selected="${state.activeCategory === cat.id}">
+            <span class="filter-dot" style="background:${cat.color}"></span>${esc(cat.label)} (${c})
+          </button>`;
+        }).join('');
+        filterBar.querySelectorAll('.filter-pill').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const catId = btn.getAttribute('data-cat');
+            state.activeCategory = catId;
+            renderFilters();
+            if (catId !== 'all') {
+              const first = WHEEL_ITEMS.findIndex((i) => i.category === catId);
+              if (first !== -1) rotateToIndex(first);
+            }
+          });
+        });
+      }
+
+      function updateNowPassing() {
+        const item = WHEEL_ITEMS[state.activeIndex] || WHEEL_ITEMS[0];
+        const cat = CATEGORIES.find((c) => c.id === item.category) || CATEGORIES[0];
+        npCatBadge.textContent = cat.label;
+        npCatBadge.style.background = cat.color;
+        npNum.textContent = item.number;
+        npTitle.textContent = item.title;
+        npDesc.textContent = item.shortDesc;
+      }
+
+      function renderOverlay() {
+        if (state.selectedItem) {
+          const item = state.selectedItem;
+          const cat = CATEGORIES.find((c) => c.id === item.category) || CATEGORIES[0];
+          overlayRoot.innerHTML = `
+            <div class="overlay-backdrop" id="backdrop" role="dialog" aria-modal="true">
+              <aside class="detail-drawer" id="drawerPanel">
+                <div class="drawer-header">
+                  <div class="drawer-meta-row">
+                    <span class="drawer-number">${item.number} / ${String(count).padStart(2, '0')}</span>
+                    <span class="np-cat-badge" style="background:${cat.color}">${esc(cat.label)}</span>
+                    <span class="drawer-number">· ${esc(item.period)}</span>
+                  </div>
+                  <button class="close-btn" id="closeOverlay" aria-label="Close">×</button>
+                </div>
+                ${
+                  item.poster?.rightImage
+                    ? `<div class="drawer-photo-feature"><img class="drawer-photo-img" src="${esc(previewImg(item.poster.rightImage))}" alt="${esc(item.poster.rightImageAlt || item.title)}" /></div>`
+                    : `<div class="drawer-poster-preview">${renderPoster(item)}</div>`
+                }
+                <h2 class="drawer-title">${esc(item.title)}</h2>
+                <div class="drawer-context">${esc(item.roleOrContext)}</div>
+                <p class="drawer-summary">${esc(item.summary)}</p>
+                ${
+                  item.sections?.length
+                    ? `<div class="drawer-sections">${item.sections
+                        .map((s) => `<div class="drawer-section"><h4>${esc(s.heading)}</h4><p>${esc(s.body)}</p></div>`)
+                        .join('')}</div>`
+                    : ''
+                }
+                ${
+                  item.tags?.length
+                    ? `<div class="tag-row">${item.tags.map((t) => `<span class="tag-chip">${esc(t)}</span>`).join('')}</div>`
+                    : ''
+                }
+                ${
+                  item.links?.length
+                    ? `<div class="link-row">${item.links
+                        .map((l) => `<a class="action-link" href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(l.label)} ↗</a>`)
+                        .join('')}</div>`
+                    : ''
+                }
+                <div class="drawer-nav-footer">
+                  <button class="drawer-nav-btn" id="drawerPrev">← Previous Tile</button>
+                  <button class="drawer-nav-btn" id="drawerNext">Next Tile →</button>
+                </div>
+              </aside>
+            </div>`;
+          document.getElementById('backdrop').addEventListener('click', (e) => {
+            if (e.target.id === 'backdrop') {
+              state.selectedItem = null;
+              renderOverlay();
+            }
+          });
+          document.getElementById('closeOverlay').addEventListener('click', () => {
+            state.selectedItem = null;
+            renderOverlay();
+          });
+          document.getElementById('drawerPrev').addEventListener('click', () => stepDrawer(-1));
+          document.getElementById('drawerNext').addEventListener('click', () => stepDrawer(1));
+          return;
+        }
+
+        if (state.showIndex) {
+          const groups = CATEGORIES.filter((c) => c.id !== 'all');
+          overlayRoot.innerHTML = `
+            <div class="modal-backdrop" id="backdrop" role="dialog" aria-modal="true">
+              <div class="modal-card">
+                <div class="modal-header">
+                  <div>
+                    <h2>Full Portfolio Index</h2>
+                    <p class="modal-subtitle">Fast reviewer view — all ${count} tiles grouped by theme</p>
+                  </div>
+                  <button class="close-btn" id="closeOverlay" aria-label="Close">×</button>
+                </div>
+                <div class="modal-body">
+                  <div class="link-row" style="padding-top:0">
+                    ${PROFILE.links.map((l) => `<a class="action-link" href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(l.label)} ↗</a>`).join('')}
+                  </div>
+                  ${groups
+                    .map((g) => {
+                      const gi = WHEEL_ITEMS.filter((i) => i.category === g.id);
+                      return `<section>
+                        <div class="index-group-title"><span class="filter-dot" style="background:${g.color}"></span>${esc(g.label)} (${gi.length})</div>
+                        <div class="index-list">
+                          ${gi
+                            .map(
+                              (item) => `<button class="index-row-btn" data-id="${item.id}">
+                                <div class="index-row-top"><span>${item.number}</span><span>${esc(item.period)}</span></div>
+                                <div class="index-row-title">${esc(item.title)} ↗</div>
+                                <div class="index-row-desc">${esc(item.shortDesc)}</div>
+                              </button>`
+                            )
+                            .join('')}
+                        </div>
+                      </section>`;
+                    })
+                    .join('')}
+                </div>
+              </div>
+            </div>`;
+          document.getElementById('backdrop').addEventListener('click', (e) => {
+            if (e.target.id === 'backdrop') {
+              state.showIndex = false;
+              renderOverlay();
+            }
+          });
+          document.getElementById('closeOverlay').addEventListener('click', () => {
+            state.showIndex = false;
+            renderOverlay();
+          });
+          overlayRoot.querySelectorAll('.index-row-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const id = Number(btn.getAttribute('data-id'));
+              const item = WHEEL_ITEMS.find((i) => i.id === id);
+              state.showIndex = false;
+              state.selectedItem = item;
+              rotateToIndex(WHEEL_ITEMS.indexOf(item));
+              renderOverlay();
+            });
+          });
+          return;
+        }
+
+        if (state.showAbout) {
+          overlayRoot.innerHTML = `
+            <div class="modal-backdrop" id="backdrop" role="dialog" aria-modal="true">
+              <div class="modal-card" style="width:min(620px, 100%)">
+                <div class="modal-header">
+                  <div class="about-header-left">
+                    ${
+                      PROFILE.avatar
+                        ? `<img class="about-avatar" src="${esc(previewImg(PROFILE.avatar))}" alt="${esc(PROFILE.brand)}" />`
+                        : ''
+                    }
+                    <div>
+                      <h2>About ${esc(PROFILE.brand)}</h2>
+                      <p class="modal-subtitle">${esc(PROFILE.status)}</p>
+                    </div>
+                  </div>
+                  <button class="close-btn" id="closeOverlay" aria-label="Close">×</button>
+                </div>
+                <div class="modal-body about-body">
+                  ${PROFILE.aboutParagraphs.map((p) => `<p>${esc(p)}</p>`).join('')}
+                  <div class="link-row">
+                    ${PROFILE.links.map((l) => `<a class="action-link" href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(l.label)} ↗</a>`).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>`;
+          document.getElementById('backdrop').addEventListener('click', (e) => {
+            if (e.target.id === 'backdrop') {
+              state.showAbout = false;
+              renderOverlay();
+            }
+          });
+          document.getElementById('closeOverlay').addEventListener('click', () => {
+            state.showAbout = false;
+            renderOverlay();
+          });
+          return;
+        }
+
+        overlayRoot.innerHTML = '';
+      }
+
+      function stepDrawer(delta) {
+        if (!state.selectedItem) return;
+        const idx = WHEEL_ITEMS.findIndex((i) => i.id === state.selectedItem.id);
+        const nextIdx = (idx + delta + count) % count;
+        state.selectedItem = WHEEL_ITEMS[nextIdx];
+        rotateToIndex(nextIdx);
+        renderOverlay();
+      }
+
+      // Wire controls
+      document.getElementById('brandBtn').addEventListener('click', () => {
+        state.activeCategory = 'all';
+        renderFilters();
+        rotateToIndex(0);
+      });
+      document.getElementById('indexBtn').addEventListener('click', () => {
+        state.showIndex = true;
+        renderOverlay();
+      });
+      document.getElementById('workNavBtn').addEventListener('click', () => {
+        state.activeCategory = 'work';
+        renderFilters();
+        const first = WHEEL_ITEMS.findIndex((i) => i.category === 'work');
+        if (first !== -1) rotateToIndex(first);
+      });
+      document.getElementById('aboutBtn').addEventListener('click', () => {
+        state.showAbout = true;
+        renderOverlay();
+      });
+      const heroAvatarBtn = document.getElementById('heroAvatarBtn');
+      if (heroAvatarBtn) {
+        heroAvatarBtn.addEventListener('click', () => {
+          state.showAbout = true;
+          renderOverlay();
+        });
+      }
+      document.getElementById('npTitleBtn').addEventListener('click', () => {
+        state.selectedItem = WHEEL_ITEMS[state.activeIndex];
+        renderOverlay();
+      });
+      document.getElementById('prevBtn').addEventListener('click', () => {
+        rotateToIndex((state.activeIndex - 1 + count) % count);
+      });
+      document.getElementById('nextBtn').addEventListener('click', () => {
+        rotateToIndex((state.activeIndex + 1) % count);
+      });
+
+      wheelStage.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        state.isDragging = true;
+        wheelStage.classList.add('dragging');
+        state.targetRotation = null;
+        state.velocity = 0;
+        state.dragStart = { x: e.clientX, y: e.clientY, rot: state.rotation, moved: false, captured: false };
+      });
+      wheelStage.addEventListener('pointermove', (e) => {
+        if (!state.isDragging) return;
+        const dy = e.clientY - state.dragStart.y;
+        const dx = e.clientX - state.dragStart.x;
+        const delta = dy * 0.42 + dx * 0.18;
+        if (Math.abs(dy) > 5 || Math.abs(dx) > 5) {
+          state.dragStart.moved = true;
+          if (!state.dragStart.captured) {
+            state.dragStart.captured = true;
+            wheelStage.setPointerCapture(e.pointerId);
+          }
+        }
+        const nextRot = state.dragStart.rot + delta;
+        state.velocity = (nextRot - state.rotation) * 0.65;
+        state.rotation = nextRot;
+        if (Math.abs(state.velocity) > 0.08) wakeDog(Math.abs(state.velocity));
+      });
+      const endDrag = () => {
+        state.isDragging = false;
+        wheelStage.classList.remove('dragging');
+      };
+      wheelStage.addEventListener('pointerup', endDrag);
+      wheelStage.addEventListener('pointercancel', endDrag);
+      wheelStage.addEventListener('wheel', (e) => {
+        state.targetRotation = null;
+        state.velocity = Math.max(-7, Math.min(7, state.velocity + e.deltaY * 0.018));
+        wakeDog(Math.abs(state.velocity));
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          state.selectedItem = null;
+          state.showIndex = false;
+          state.showAbout = false;
+          renderOverlay();
+          return;
+        }
+        if (state.selectedItem) {
+          if (e.key === 'ArrowRight') stepDrawer(1);
+          if (e.key === 'ArrowLeft') stepDrawer(-1);
+          return;
+        }
+        if (state.showIndex || state.showAbout) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          rotateToIndex((state.activeIndex + 1) % count);
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          rotateToIndex((state.activeIndex - 1 + count) % count);
+        } else if (e.key === 'Enter') {
+          state.selectedItem = WHEEL_ITEMS[state.activeIndex];
+          renderOverlay();
+        }
+      });
+
+      // Animation loop
+      function tick() {
+        const paused = Boolean(state.selectedItem || state.showIndex || state.showAbout);
+        if (!state.isDragging) {
+          if (state.targetRotation !== null) {
+            const diff = state.targetRotation - state.rotation;
+            if (Math.abs(diff) < 0.08) {
+              state.rotation = state.targetRotation;
+              state.targetRotation = null;
+            } else {
+              state.rotation += diff * 0.11;
+            }
+          } else if (Math.abs(state.velocity) > 0.015) {
+            state.rotation += state.velocity;
+            state.velocity *= 0.94;
+          } else if (!paused && state.hoveredIndex === null) {
+            state.rotation += 0.14;
+          }
+        }
+
+        wheelRotor.style.transform = `rotateX(${state.rotation}deg)`;
+
+        const norm = ((state.rotation % 360) + 360) % 360;
+        const frontIdx = Math.round(norm / stepAngle) % count;
+        const nextActive = state.hoveredIndex !== null ? state.hoveredIndex : frontIdx;
+        if (nextActive !== state.activeIndex) {
+          state.activeIndex = nextActive;
+          updateNowPassing();
+        }
+
+        facetEls.forEach((el, idx) => {
+          const item = WHEEL_ITEMS[idx];
+          const facetAngle = idx * stepAngle;
+          const relRad = ((state.rotation - facetAngle) * Math.PI) / 180;
+          const facing = Math.cos(relRad);
+          const isFront = facing >= -0.08;
+          const isHovered = state.hoveredIndex === idx;
+          const matchesCat = state.activeCategory === 'all' || item.category === state.activeCategory;
+
+          el.style.transform = `rotateX(${-facetAngle}deg) translateZ(${RADIUS + (isHovered ? 12 : 0)}px)`;
+          el.style.opacity = isFront ? '1' : String(Math.max(0.55, 0.72 + facing * 0.18));
+          el.style.filter = `brightness(${isFront ? 1 : 0.9})`;
+          el.classList.toggle('is-hovered', isHovered);
+          el.classList.toggle('is-active', state.activeIndex === idx);
+          el.classList.toggle('is-dimmed', !matchesCat);
+        });
+
+        requestAnimationFrame(tick);
+      }
+
+      renderFilters();
+      updateNowPassing();
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>
