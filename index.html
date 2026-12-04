@@ -645,17 +645,22 @@
 
       wheelStage.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
+        const rect = wheelStage.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        // Left half shows the back face (+1), right half shows the front face (-1)
+        // so dragging down moves whichever side you grab DOWN naturally.
+        const sideSign = e.clientX < centerX ? 1 : -1;
         state.isDragging = true;
         wheelStage.classList.add('dragging');
         state.targetRotation = null;
         state.velocity = 0;
-        state.dragStart = { x: e.clientX, y: e.clientY, rot: state.rotation, moved: false, captured: false };
+        state.dragStart = { x: e.clientX, y: e.clientY, rot: state.rotation, sideSign, moved: false, captured: false };
       });
       wheelStage.addEventListener('pointermove', (e) => {
         if (!state.isDragging) return;
         const dy = e.clientY - state.dragStart.y;
         const dx = e.clientX - state.dragStart.x;
-        const delta = dy * 0.42 + dx * 0.18;
+        const delta = dy * 0.42 * state.dragStart.sideSign + dx * 0.14;
         if (Math.abs(dy) > 5 || Math.abs(dx) > 5) {
           state.dragStart.moved = true;
           if (!state.dragStart.captured) {
